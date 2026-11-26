@@ -12,6 +12,7 @@
   --group-1: #f3f5f8;
   --group-2: #f8f9fb;
   --danger: #b42318;
+  --font-mono: 'Fira Code Variable', 'Fira Code', ui-monospace, monospace;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   color: var(--text);
@@ -117,7 +118,9 @@ table.samples { border-collapse: separate; border-spacing: 0; font-size: 13px; m
 .samples tr.row:hover { background: var(--accent-soft); }
 .samples tr.row.selected { background: var(--selected); }
 .samples tr.row.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.samples tbody td { font-family: var(--font-mono); font-size: 12.5px; }
 .samples td.editing { padding: 0 2px; }
+.samples td.editing input { font-family: var(--font-mono); font-size: inherit; }
 .samples td.editing input { width: 100%; min-width: 80px; padding: 3px 6px; }
 
 .samples tr.group-row td { font-size: 13px; }
