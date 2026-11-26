@@ -167,3 +167,42 @@ table.samples { border-collapse: separate; border-spacing: 0; font-size: 13px; m
 .drop-overlay div {
   background: var(--surface); padding: 16px 28px; border-radius: 10px; font-size: 16px; font-weight: 600;
 }
+
+/* ---- validation ---- */
+:root { --error: #d92d20; --error-soft: #fde8e7; --warning: #c27803; --warning-soft: #fdf3d8; }
+@media (prefers-color-scheme: dark) {
+  :root { --error: #f97066; --error-soft: #3d1d1b; --warning: #f5b83d; --warning-soft: #3a2e14; }
+}
+.samples td.cell-error { background: var(--error-soft); box-shadow: inset 0 -2px 0 var(--error); }
+.samples td.cell-warning { background: var(--warning-soft); box-shadow: inset 0 -2px 0 var(--warning); }
+.badge--error { color: var(--error); border-color: var(--error); }
+.badge--warning { color: var(--warning); border-color: var(--warning); }
+
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.dot--error { background: var(--error); }
+.dot--warning { background: var(--warning); }
+
+.issues-anchor { position: relative; }
+.issues-summary { display: inline-flex; gap: 10px; align-items: center; }
+.issues-summary.has-errors { border-color: var(--error); }
+.issues-summary.has-warnings { border-color: var(--warning); }
+
+.issue-list {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 440px; max-height: 60vh;
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.issue-list__head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.issue-list ul { list-style: none; margin: 0; padding: 4px 0; overflow: auto; }
+.issue-list li button {
+  display: grid; grid-template-columns: 8px 1fr; column-gap: 8px; align-items: center; width: 100%;
+  text-align: left; border: none; border-radius: 0; padding: 6px 12px; background: none;
+}
+.issue-list li button:hover { background: var(--accent-soft); }
+.issue-list__where { font-weight: 600; font-size: 12px; }
+.issue-list__msg { grid-column: 2; color: var(--muted); font-size: 12px; }
+.issue-list__more { margin: 0; padding: 8px 12px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); }
+
+.field__issue { font-size: 11.5px; }
+.field__issue--error { color: var(--error); }
+.field__issue--warning { color: var(--warning); }

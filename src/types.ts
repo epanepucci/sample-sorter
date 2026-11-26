@@ -23,7 +23,7 @@ export const GROUP_FIELDS: { id: GroupFieldId; label: string; column: string }[]
   { id: 'sample', label: 'Sample', column: 'sample acronym' },
 ];
 
-const norm = (s: string) => s.toLowerCase().replace(/[\s_.-]+/g, '');
+export const norm = (s: string) => s.toLowerCase().replace(/[\s_.-]+/g, '');
 
 export function findColumn(columns: string[], name: string): number {
   const n = norm(name);

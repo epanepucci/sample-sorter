@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Changes } from '../state';
 import type { SampleRow } from '../types';
+import { cellKey, validateField, type ValidationResult } from '../validation';
 
 interface Props {
   columns: string[];
@@ -8,10 +9,11 @@ interface Props {
   selectedRows: SampleRow[];
   onApply: (changes: Changes) => void;
   onClearSelection: () => void;
+  validation: ValidationResult;
 }
 
 /** Edit any column across all selected rows at once. Only fields you touch are written. */
-export function EditPanel({ columns, allRows, selectedRows, onApply, onClearSelection }: Props) {
+export function EditPanel({ columns, allRows, selectedRows, onApply, onClearSelection, validation }: Props) {
   const [draft, setDraft] = useState<Changes>({});
   const [fieldFilter, setFieldFilter] = useState('');
 
@@ -23,6 +25,21 @@ export function EditPanel({ columns, allRows, selectedRows, onApply, onClearSele
   const suggestions = useMemo(
     () => columns.map((_, c) => [...new Set(allRows.map((r) => r.values[c]).filter(Boolean))].slice(0, 100)),
     [columns, allRows],
+  );
+
+  // Per column: how many selected rows currently have an issue there.
+  const existing = useMemo(
+    () =>
+      columns.map((_, c) => {
+        let errors = 0;
+        let warnings = 0;
+        for (const r of selectedRows) {
+          const issues = validation.byCell.get(cellKey(r.id, c));
+          if (issues) issues.some((i) => i.severity === 'error') ? errors++ : warnings++;
+        }
+        return { errors, warnings };
+      }),
+    [columns, selectedRows, validation],
   );
 
   const changedCount = Object.keys(draft).length;
@@ -80,6 +97,8 @@ export function EditPanel({ columns, allRows, selectedRows, onApply, onClearSele
           const mixed = vals.length > 1;
           const isChanged = c in draft;
           const value = isChanged ? draft[c] : mixed ? '' : vals[0] ?? '';
+          const draftIssue = isChanged ? validateField(name, draft[c]) : null;
+          const ex = existing[c];
           return (
             <label key={c} className={'field' + (isChanged ? ' field--changed' : '')}>
               <span className="field__name">
@@ -112,6 +131,17 @@ export function EditPanel({ columns, allRows, selectedRows, onApply, onClearSele
                   </button>
                 )}
               </span>
+              {draftIssue ? (
+                <span className={`field__issue field__issue--${draftIssue.severity}`}>{draftIssue.message}</span>
+              ) : (
+                !isChanged &&
+                (ex.errors > 0 || ex.warnings > 0) && (
+                  <span className={`field__issue field__issue--${ex.errors ? 'error' : 'warning'}`}>
+                    {ex.errors + ex.warnings} selected row{ex.errors + ex.warnings === 1 ? ' has' : 's have'}{' '}
+                    {ex.errors ? 'errors' : 'warnings'} here
+                  </span>
+                )
+              )}
               <datalist id={`sugg-${c}`}>
                 {suggestions[c].map((s) => (
                   <option key={s} value={s} />

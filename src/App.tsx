@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { EditPanel } from './components/EditPanel';
 import { GroupBar } from './components/GroupBar';
+import { IssueList } from './components/IssueList';
 import { SampleTable } from './components/SampleTable';
 import { parseSampleCsv, serializeSampleCsv } from './csv';
 import { initialState, reducer } from './state';
 import { findColumn, GROUP_FIELDS, type GroupFieldId } from './types';
+import { validate } from './validation';
 
 export default function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -13,12 +15,16 @@ export default function App() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const [hideEmpty, setHideEmpty] = useState(true);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [showIssues, setShowIssues] = useState(false);
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
 
   const ds = state.dataset;
+  const validation = useMemo(() => (ds ? validate(ds) : null), [ds]);
 
   const loadText = useCallback((text: string, fileName: string) => {
     try {
@@ -27,6 +33,7 @@ export default function App() {
       dispatch({ type: 'load', dataset });
       setSelected(new Set());
       setCollapsed(new Set());
+      setIssuesOnly(false);
       setError(null);
     } catch (e) {
       setError(`Could not load ${fileName}: ${(e as Error).message}`);
@@ -115,22 +122,41 @@ export default function App() {
   const filteredRows = useMemo(() => {
     if (!ds) return [];
     const q = filter.trim().toLowerCase();
-    if (!q) return ds.rows;
-    return ds.rows.filter((r) => r.values.some((v) => v.toLowerCase().includes(q)));
-  }, [ds, filter]);
+    return ds.rows.filter(
+      (r) =>
+        (!issuesOnly || validation?.byRow.has(r.id)) && (!q || r.values.some((v) => v.toLowerCase().includes(q))),
+    );
+  }, [ds, filter, issuesOnly, validation]);
 
   const visibleColumns = useMemo(() => {
     if (!ds) return [];
     const all = ds.columns.map((_, i) => i);
     if (!hideEmpty) return all;
-    const keep = new Set([...groupColumnIndex.values()]);
+    // Always show grouping columns and any column with a validation issue (e.g. a missing required value).
+    const keep = new Set([...groupColumnIndex.values(), ...(validation?.issues.map((i) => i.column) ?? [])]);
     return all.filter((c) => keep.has(c) || ds.rows.some((r) => r.values[c] !== ''));
-  }, [ds, hideEmpty, groupColumnIndex]);
+  }, [ds, hideEmpty, groupColumnIndex, validation]);
+
+  // Scroll a row into view once it has rendered.
+  useEffect(() => {
+    if (!scrollTarget) return;
+    document.querySelector(`tr[data-row-id="${scrollTarget}"]`)?.scrollIntoView({ block: 'center' });
+    setScrollTarget(null);
+  }, [scrollTarget]);
+
+  const jumpTo = (rowId: string) => {
+    if (!filteredRows.some((r) => r.id === rowId)) setFilter('');
+    setCollapsed(new Set());
+    setSelected(new Set([rowId]));
+    setScrollTarget(rowId);
+  };
 
   const selectedRows = useMemo(() => (ds ? ds.rows.filter((r) => selected.has(r.id)) : []), [ds, selected]);
 
   const exportCsv = () => {
     if (!ds) return;
+    const n = validation?.errorCount ?? 0;
+    if (n && !window.confirm(`The data has ${n} validation error${n === 1 ? '' : 's'}. Download anyway?`)) return;
     const blob = new Blob([serializeSampleCsv(ds)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -169,6 +195,29 @@ export default function App() {
             <span className="file-name" title={ds.fileName}>
               {ds.fileName} · {ds.rows.length} samples
             </span>
+            {validation && (
+              <span className="issues-anchor">
+                <button
+                  type="button"
+                  className={`issues-summary${validation.errorCount ? ' has-errors' : validation.warningCount ? ' has-warnings' : ''}`}
+                  onClick={() => setShowIssues((v) => !v)}
+                  disabled={!validation.issues.length}
+                  aria-expanded={showIssues}
+                >
+                  {validation.issues.length ? (
+                    <>
+                      {validation.errorCount > 0 && <span><span className="dot dot--error" /> {validation.errorCount} error{validation.errorCount === 1 ? '' : 's'}</span>}
+                      {validation.warningCount > 0 && <span><span className="dot dot--warning" /> {validation.warningCount} warning{validation.warningCount === 1 ? '' : 's'}</span>}
+                    </>
+                  ) : (
+                    '✓ No issues'
+                  )}
+                </button>
+                {showIssues && validation.issues.length > 0 && (
+                  <IssueList dataset={ds} validation={validation} onJump={jumpTo} onClose={() => setShowIssues(false)} />
+                )}
+              </span>
+            )}
             <button type="button" onClick={() => dispatch({ type: 'undo' })} disabled={!state.past.length} title="Undo (Ctrl+Z)">
               Undo
             </button>
@@ -226,6 +275,10 @@ export default function App() {
                 onChange={(e) => setFilter(e.target.value)}
               />
               <label className="toggle">
+                <input type="checkbox" checked={issuesOnly} onChange={(e) => setIssuesOnly(e.target.checked)} />
+                Issues only
+              </label>
+              <label className="toggle">
                 <input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />
                 Hide empty columns{hideEmpty && hiddenCount > 0 ? ` (${hiddenCount})` : ''}
               </label>
@@ -250,6 +303,7 @@ export default function App() {
               onEditCell={(id, column, value) =>
                 dispatch({ type: 'edit', ids: new Set([id]), changes: { [column]: value } })
               }
+              validation={validation!}
             />
             <EditPanel
               columns={ds.columns}
@@ -257,6 +311,7 @@ export default function App() {
               selectedRows={selectedRows}
               onApply={(changes) => dispatch({ type: 'edit', ids: selected, changes })}
               onClearSelection={() => setSelected(new Set())}
+              validation={validation!}
             />
           </main>
         </>

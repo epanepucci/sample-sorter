@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildGroups, flatten, orderedRows, type GroupNode, type Item } from '../grouping';
 import type { SampleRow } from '../types';
+import { cellKey, type ValidationResult } from '../validation';
 
 interface Props {
   columns: string[];
@@ -12,6 +13,7 @@ interface Props {
   selected: ReadonlySet<string>;
   onSelectionChange: (next: Set<string>) => void;
   onEditCell: (rowId: string, column: number, value: string) => void;
+  validation: ValidationResult;
 }
 
 function Checkbox({ checked, indeterminate, label }: { checked: boolean; indeterminate?: boolean; label: string }) {
@@ -24,7 +26,7 @@ function Checkbox({ checked, indeterminate, label }: { checked: boolean; indeter
 }
 
 export function SampleTable(props: Props) {
-  const { columns, visibleColumns, rows, groupColumns, collapsed, selected, onSelectionChange } = props;
+  const { columns, visibleColumns, rows, groupColumns, collapsed, selected, onSelectionChange, validation } = props;
   const [editing, setEditing] = useState<{ rowId: string; column: number } | null>(null);
   const anchor = useRef<string | null>(null);
 
@@ -123,7 +125,12 @@ export function SampleTable(props: Props) {
 
   const groupState = (g: GroupNode) => {
     const n = g.rows.reduce((acc, r) => acc + (selected.has(r.id) ? 1 : 0), 0);
-    return { n, all: n === g.rows.length && n > 0, some: n > 0 };
+    let errors = 0;
+    let warnings = 0;
+    for (const r of g.rows) {
+      for (const i of validation.byRow.get(r.id) ?? []) i.severity === 'error' ? errors++ : warnings++;
+    }
+    return { n, all: n === g.rows.length && n > 0, some: n > 0, errors, warnings };
   };
 
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
@@ -170,6 +177,10 @@ export function SampleTable(props: Props) {
                         {g.rows.length} sample{g.rows.length === 1 ? '' : 's'}
                         {s.n > 0 && ` · ${s.n} selected`}
                       </span>
+                      {s.errors > 0 && <span className="badge badge--error">{s.errors} error{s.errors === 1 ? '' : 's'}</span>}
+                      {s.warnings > 0 && (
+                        <span className="badge badge--warning">{s.warnings} warning{s.warnings === 1 ? '' : 's'}</span>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -194,8 +205,10 @@ export function SampleTable(props: Props) {
                 <td className="col-check" style={{ paddingLeft: 8 + depth * 20 }}>
                   <Checkbox checked={isSel} label={`Select ${row.values.join(' ')}`} />
                 </td>
-                {visibleColumns.map((c) =>
-                  editing?.rowId === row.id && editing.column === c ? (
+                {visibleColumns.map((c) => {
+                  const issues = validation.byCell.get(cellKey(row.id, c));
+                  const sev = issues && (issues.some((i) => i.severity === 'error') ? 'error' : 'warning');
+                  return editing?.rowId === row.id && editing.column === c ? (
                     <td key={c} className="editing">
                       <CellEditor
                         initial={row.values[c]}
@@ -208,7 +221,8 @@ export function SampleTable(props: Props) {
                   ) : (
                     <td
                       key={c}
-                      title="Double-click to edit"
+                      className={sev ? `cell-${sev}` : undefined}
+                      title={issues ? issues.map((i) => `${i.severity === 'error' ? '✖' : '⚠'} ${i.message}`).join('\n') : 'Double-click to edit'}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
                         setEditing({ rowId: row.id, column: c });
@@ -216,8 +230,8 @@ export function SampleTable(props: Props) {
                     >
                       {row.values[c]}
                     </td>
-                  ),
-                )}
+                  );
+                })}
               </tr>
             );
           })}
