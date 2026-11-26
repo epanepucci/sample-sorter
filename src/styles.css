@@ -42,7 +42,7 @@ button, input { font: inherit; color: inherit; }
 button {
   border: 1px solid var(--border);
   background: var(--surface);
-  border-radius: 6px;
+  border-radius: 3px;
   padding: 5px 12px;
   cursor: pointer;
 }

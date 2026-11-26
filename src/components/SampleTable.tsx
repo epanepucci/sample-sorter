@@ -44,19 +44,82 @@ export function SampleTable(props: Props) {
     onSelectionChange(next);
   };
 
-  const clickRow = (e: React.MouseEvent, row: SampleRow) => {
+  const rangeIds = (list: SampleRow[], fromId: string, toId: string) => {
+    const a = list.findIndex((r) => r.id === fromId);
+    const b = list.findIndex((r) => r.id === toId);
+    if (a < 0 || b < 0) return null;
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    return list.slice(lo, hi + 1).map((r) => r.id);
+  };
+
+  /** Toggle (click), extend (shift-click) or start a drag-selection. */
+  const pressRow = (e: React.MouseEvent, row: SampleRow) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('input[type=text]')) return;
+    e.preventDefault(); // no text selection while dragging
+    (document.activeElement as HTMLElement | null)?.blur(); // preventDefault would otherwise keep an open cell editor focused
     if (e.shiftKey && anchor.current) {
-      const a = ordered.findIndex((r) => r.id === anchor.current);
-      const b = ordered.findIndex((r) => r.id === row.id);
-      if (a >= 0 && b >= 0) {
-        const [lo, hi] = a < b ? [a, b] : [b, a];
-        setMany(ordered.slice(lo, hi + 1).map((r) => r.id), true);
-        return;
-      }
+      const ids = rangeIds(ordered, anchor.current, row.id);
+      if (ids) return setMany(ids, true);
     }
     anchor.current = row.id;
-    setMany([row.id], !selected.has(row.id));
+    const add = !selected.has(row.id);
+    drag.current = { anchorId: row.id, base: new Set(selected), add, lastId: row.id, x: e.clientX, y: e.clientY };
+    setMany([row.id], add);
   };
+
+  // Drag-selection: every row between the pressed row and the row under the pointer takes the
+  // pressed row's new state (select or deselect). Auto-scrolls near the top/bottom edge.
+  const drag = useRef<{ anchorId: string; base: Set<string>; add: boolean; lastId: string; x: number; y: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const latest = useRef({ ordered, onSelectionChange, rangeIds });
+  latest.current = { ordered, onSelectionChange, rangeIds };
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      raf = 0;
+      const d = drag.current;
+      const wrap = wrapRef.current;
+      if (!d || !wrap) return;
+      const rect = wrap.getBoundingClientRect();
+      const top = rect.top + (wrap.querySelector('thead')?.getBoundingClientRect().height ?? 0);
+      const edge = 32;
+      const dy = d.y < top + edge ? d.y - (top + edge) : d.y > rect.bottom - edge ? d.y - (rect.bottom - edge) : 0;
+      if (dy) wrap.scrollTop += Math.round(dy / 3);
+
+      // Probe for the row under the pointer, clamped into the table body so autoscroll keeps selecting.
+      const x = Math.min(Math.max(d.x, rect.left + 1), rect.right - 20);
+      const y = Math.min(Math.max(d.y, top + 1), rect.bottom - 1);
+      const id = document.elementFromPoint(x, y)?.closest<HTMLElement>('tr[data-row-id]')?.dataset.rowId;
+      if (id && id !== d.lastId) {
+        d.lastId = id;
+        const { ordered, onSelectionChange, rangeIds } = latest.current;
+        const ids = rangeIds(ordered, d.anchorId, id);
+        if (ids) {
+          const next = new Set(d.base);
+          for (const i of ids) d.add ? next.add(i) : next.delete(i);
+          onSelectionChange(next);
+        }
+      }
+      if (dy) raf = requestAnimationFrame(tick);
+    };
+    const move = (e: MouseEvent) => {
+      if (!drag.current) return;
+      drag.current.x = e.clientX;
+      drag.current.y = e.clientY;
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    const up = () => {
+      drag.current = null;
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
 
   const groupState = (g: GroupNode) => {
     const n = g.rows.reduce((acc, r) => acc + (selected.has(r.id) ? 1 : 0), 0);
@@ -68,7 +131,7 @@ export function SampleTable(props: Props) {
   const span = visibleColumns.length + 1;
 
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" ref={wrapRef}>
       <table className="samples">
         <thead>
           <tr>
@@ -118,10 +181,14 @@ export function SampleTable(props: Props) {
               <tr
                 key={row.id}
                 className={isSel ? 'row selected' : 'row'}
-                onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+                data-row-id={row.id}
+                onMouseDown={(e) => pressRow(e, row)}
                 onClick={(e) => {
-                  if ((e.target as HTMLElement).closest('input[type=text]')) return;
-                  clickRow(e, row);
+                  // Keyboard activation of the checkbox (mouse clicks are handled on mousedown).
+                  if (e.detail === 0 && !(e.target as HTMLElement).closest('input[type=text]')) {
+                    anchor.current = row.id;
+                    setMany([row.id], !selected.has(row.id));
+                  }
                 }}
               >
                 <td className="col-check" style={{ paddingLeft: 8 + depth * 20 }}>

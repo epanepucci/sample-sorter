@@ -35,7 +35,7 @@ export function EditPanel({ columns, allRows, selectedRows, onApply, onClearSele
         <p>Select rows or whole groups to edit their values together.</p>
         <ul className="hints">
           <li>Click a row or checkbox to toggle it</li>
-          <li>Shift-click to select a range</li>
+          <li>Drag across rows, or shift-click, to select a range</li>
           <li>Group checkboxes select every sample in the group</li>
           <li>Double-click a cell to edit just that value</li>
         </ul>
